@@ -12,6 +12,7 @@ import { Model } from 'mongoose';
 import { LiveQuiz, LiveQuizStatus } from './schemas/live-quiz.schema';
 import { calculatePoints, generateRanking } from './live-quiz-scoring.util';
 import { UsersService } from '../users/users.service';
+import { normalizeText } from '../common/utils/text-normalize.util';
 
 interface UserSocketData {
   userId: string;
@@ -302,8 +303,8 @@ export class LiveQuizGateway implements OnGatewayConnection, OnGatewayDisconnect
       const sortedCorr = [...question.correctAnswers].sort();
       correctRatio = JSON.stringify(sortedAns) === JSON.stringify(sortedCorr) ? 1 : 0;
     } else if (question.type === 'fill-blank') {
-      const userAns = this.normalizeText(answers[0]);
-      correctRatio = question.correctAnswers.some(c => this.normalizeText(c) === userAns) ? 1 : 0;
+      const userAns = normalizeText(answers[0]);
+      correctRatio = question.correctAnswers.some(c => normalizeText(c) === userAns) ? 1 : 0;
     } else if (question.type === 'matching') {
       const totalPairs = question.correctAnswers.length;
       let correctPairs = 0;
@@ -507,15 +508,6 @@ export class LiveQuizGateway implements OnGatewayConnection, OnGatewayDisconnect
       }
     }, 1000);
     this.questionTimers.set(quizId, interval);
-  }
-
-  private normalizeText(str: string): string {
-    return (str || '')
-      .normalize('NFD')
-      .replace(new RegExp('[\\u0300-\\u036f]', 'g'), '')
-      .toLowerCase()
-      .trim()
-      .replace(/\s+/g, ' ');
   }
 
   private cancelTimer(quizId: string) {

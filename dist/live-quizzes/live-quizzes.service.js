@@ -18,24 +18,35 @@ const mongoose_1 = require("@nestjs/mongoose");
 const mongoose_2 = require("mongoose");
 const live_quiz_schema_1 = require("./schemas/live-quiz.schema");
 const question_schema_1 = require("../questions/question.schema");
+const live_quiz_scoring_util_1 = require("./live-quiz-scoring.util");
+const PIN_RETRY_ATTEMPTS = 5;
+const DUPLICATE_KEY_ERROR = 11000;
 let LiveQuizzesService = class LiveQuizzesService {
     constructor(liveQuizModel, questionModel) {
         this.liveQuizModel = liveQuizModel;
         this.questionModel = questionModel;
     }
     async create(createDto, teacherId) {
-        const pin = await this.generateUniquePin();
-        const createdQuiz = new this.liveQuizModel({
-            ...createDto,
-            teacherId: new mongoose_2.Types.ObjectId(teacherId),
-            pin,
-            status: live_quiz_schema_1.LiveQuizStatus.DRAFT,
-            participants: [],
-            answers: [],
-            currentQuestionIndex: -1,
-            groupIds: createDto.groupIds ? createDto.groupIds.map(id => new mongoose_2.Types.ObjectId(id)) : [],
-        });
-        return createdQuiz.save();
+        for (let attempt = 0; attempt < PIN_RETRY_ATTEMPTS; attempt++) {
+            try {
+                const createdQuiz = new this.liveQuizModel({
+                    ...createDto,
+                    teacherId: new mongoose_2.Types.ObjectId(teacherId),
+                    pin: await this.generateUniquePin(),
+                    status: live_quiz_schema_1.LiveQuizStatus.DRAFT,
+                    participants: [],
+                    answers: [],
+                    currentQuestionIndex: -1,
+                    groupIds: createDto.groupIds ? createDto.groupIds.map(id => new mongoose_2.Types.ObjectId(id)) : [],
+                });
+                return await createdQuiz.save();
+            }
+            catch (err) {
+                if (err?.code !== DUPLICATE_KEY_ERROR)
+                    throw err;
+            }
+        }
+        throw new common_1.BadRequestException('No se pudo generar un PIN disponible, intentá de nuevo');
     }
     async findAllByTeacher(teacherId) {
         return this.liveQuizModel.find({ teacherId: new mongoose_2.Types.ObjectId(teacherId) }).sort({ createdAt: -1 }).exec();
@@ -91,6 +102,7 @@ let LiveQuizzesService = class LiveQuizzesService {
             statement: q.statement,
             options: q.options,
             correctAnswers: q.correctAnswers,
+            matchingOptions: q.type === 'matching' ? this.shuffle([...q.correctAnswers]) : undefined,
             points: q.points,
             imageUrl: q.imageUrl,
             timeLimitSeconds: dto.defaultTimeLimitSeconds
@@ -98,15 +110,57 @@ let LiveQuizzesService = class LiveQuizzesService {
         quiz.questions.push(...importedQuestions);
         return quiz.save();
     }
+    shuffle(arr) {
+        for (let i = arr.length - 1; i > 0; i--) {
+            const j = Math.floor(Math.random() * (i + 1));
+            [arr[i], arr[j]] = [arr[j], arr[i]];
+        }
+        return arr;
+    }
+    async getReport(id, teacherId) {
+        const quiz = await this.findOneByTeacher(id, teacherId);
+        if (quiz.status !== live_quiz_schema_1.LiveQuizStatus.FINISHED) {
+            throw new common_1.BadRequestException('El reporte solo está disponible para quizzes finalizados');
+        }
+        const ranking = (0, live_quiz_scoring_util_1.generateRanking)(quiz.participants.map(p => ({
+            userId: p.userId.toString(),
+            name: p.name,
+            totalScore: p.totalScore,
+            correctAnswers: p.correctAnswers,
+            totalResponseTimeMs: p.totalResponseTimeMs,
+        })));
+        const perQuestion = quiz.questions.map((q, index) => {
+            const questionAnswers = quiz.answers.filter(a => a.questionIndex === index);
+            const correctCount = questionAnswers.filter(a => a.isCorrect).length;
+            return {
+                questionIndex: index,
+                statement: q.statement,
+                type: q.type,
+                totalAnswered: questionAnswers.length,
+                correctCount,
+                correctPercentage: questionAnswers.length ? (correctCount / questionAnswers.length) * 100 : 0,
+                averageResponseTimeMs: questionAnswers.length
+                    ? questionAnswers.reduce((sum, a) => sum + a.responseTimeMs, 0) / questionAnswers.length
+                    : 0,
+            };
+        });
+        return {
+            quizId: quiz._id,
+            title: quiz.title,
+            startedAt: quiz.startedAt,
+            finishedAt: quiz.finishedAt,
+            totalQuestions: quiz.questions.length,
+            totalParticipants: quiz.participants.length,
+            ranking,
+            perQuestion,
+        };
+    }
     async generateUniquePin() {
         let pin;
         let exists = true;
         while (exists) {
             pin = Math.floor(100000 + Math.random() * 900000).toString();
-            const existing = await this.liveQuizModel.findOne({
-                pin,
-                status: { $nin: [live_quiz_schema_1.LiveQuizStatus.FINISHED] },
-            }).exec();
+            const existing = await this.liveQuizModel.findOne({ pin }).select('_id').exec();
             exists = !!existing;
         }
         return pin;

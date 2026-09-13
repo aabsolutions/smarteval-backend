@@ -1,4 +1,4 @@
-export declare function calculatePoints(isCorrect: boolean, responseTimeMs: number, timeLimitMs: number, questionPoints?: number): number;
+export declare function calculatePoints(correctRatio: number, responseTimeMs: number, timeLimitMs: number, questionPoints?: number): number;
 export declare function generateRanking(participants: {
     userId: string;
     name: string;

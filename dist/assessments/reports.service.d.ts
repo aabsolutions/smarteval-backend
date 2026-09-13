@@ -1,4 +1,4 @@
-import { Model } from 'mongoose';
+import { Model, Types } from 'mongoose';
 import { AssessmentAttemptDocument } from '../assessment-attempts/assessment-attempt.schema';
 import { AssessmentDocument } from './assessment.schema';
 import { Response } from 'express';
@@ -20,6 +20,38 @@ export declare class ReportsService {
             aprobados: number;
         };
         results: any[];
+    }>;
+    getTeacherSummary(teacherId: string): Promise<{
+        totalAssessments: number;
+        activeAssessments: number;
+        totalAttempts: number;
+        averageScorePercentage: number;
+        approvalRate: number;
+        scoreTrend: {
+            assessmentId: string;
+            title: string;
+            averagePercentage: number;
+            date: Date;
+        }[];
+        topStudents: {
+            studentId: string;
+            name: string;
+            averagePercentage: number;
+            attemptsCount: number;
+        }[];
+        studentsNeedingSupport: {
+            studentId: string;
+            name: string;
+            averagePercentage: number;
+            attemptsCount: number;
+        }[];
+        recentAssessments: {
+            id: Types.ObjectId;
+            title: string;
+            status: "scheduled" | "active" | "closed";
+            startTime: Date;
+            endTime: Date;
+        }[];
     }>;
     getAttemptDetail(assessmentId: string, attemptId: string, teacherId: string): Promise<any>;
     getQuestionAnalytics(assessmentId: string, teacherId: string): Promise<{

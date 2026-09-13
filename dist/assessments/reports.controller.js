@@ -22,6 +22,9 @@ let ReportsController = class ReportsController {
     constructor(reportsService) {
         this.reportsService = reportsService;
     }
+    getTeacherSummary(req) {
+        return this.reportsService.getTeacherSummary(req.user.userId);
+    }
     getResults(id, req) {
         return this.reportsService.getResults(id, req.user.userId);
     }
@@ -36,6 +39,14 @@ let ReportsController = class ReportsController {
     }
 };
 exports.ReportsController = ReportsController;
+__decorate([
+    (0, common_1.Get)('teacher/summary'),
+    (0, roles_decorator_1.Roles)('TEACHER', 'ADMIN', 'SUPERADMIN'),
+    __param(0, (0, common_1.Request)()),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [Object]),
+    __metadata("design:returntype", void 0)
+], ReportsController.prototype, "getTeacherSummary", null);
 __decorate([
     (0, common_1.Get)(':id/results'),
     (0, roles_decorator_1.Roles)('TEACHER', 'ADMIN', 'SUPERADMIN'),

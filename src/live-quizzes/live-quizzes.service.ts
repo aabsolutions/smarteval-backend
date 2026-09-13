@@ -8,6 +8,9 @@ import { ImportQuestionsDto } from './dto/import-questions.dto';
 import { Question } from '../questions/question.schema';
 import { generateRanking } from './live-quiz-scoring.util';
 
+const PIN_RETRY_ATTEMPTS = 5;
+const DUPLICATE_KEY_ERROR = 11000;
+
 @Injectable()
 export class LiveQuizzesService {
   constructor(
@@ -16,20 +19,27 @@ export class LiveQuizzesService {
   ) {}
 
   async create(createDto: CreateLiveQuizDto, teacherId: string): Promise<LiveQuiz> {
-    const pin = await this.generateUniquePin();
-    
-    const createdQuiz = new this.liveQuizModel({
-      ...createDto,
-      teacherId: new Types.ObjectId(teacherId),
-      pin,
-      status: LiveQuizStatus.DRAFT,
-      participants: [],
-      answers: [],
-      currentQuestionIndex: -1,
-      groupIds: createDto.groupIds ? createDto.groupIds.map(id => new Types.ObjectId(id)) : [],
-    });
-    
-    return createdQuiz.save();
+    // Retry ante E11000: `generateUniquePin` chequea antes de insertar, y ese
+    // chequeo es TOCTOU puro bajo concurrencia. El insert es la única garantía.
+    for (let attempt = 0; attempt < PIN_RETRY_ATTEMPTS; attempt++) {
+      try {
+        const createdQuiz = new this.liveQuizModel({
+          ...createDto,
+          teacherId: new Types.ObjectId(teacherId),
+          pin: await this.generateUniquePin(),
+          status: LiveQuizStatus.DRAFT,
+          participants: [],
+          answers: [],
+          currentQuestionIndex: -1,
+          groupIds: createDto.groupIds ? createDto.groupIds.map(id => new Types.ObjectId(id)) : [],
+        });
+        return await createdQuiz.save();
+      } catch (err: any) {
+        if (err?.code !== DUPLICATE_KEY_ERROR) throw err;
+      }
+    }
+
+    throw new BadRequestException('No se pudo generar un PIN disponible, intentá de nuevo');
   }
 
   async findAllByTeacher(teacherId: string): Promise<LiveQuiz[]> {
@@ -167,15 +177,22 @@ export class LiveQuizzesService {
     };
   }
 
+  /**
+   * El schema declara `pin: { unique: true }` GLOBAL, sin filtro por estado.
+   * Esta búsqueda excluía los quizzes FINISHED, así que al reciclarse un PIN
+   * viejo el insert reventaba con E11000 y la creación explotaba en producción.
+   *
+   * El índice manda: el chequeo tiene que mirar TODAS las sesiones, finalizadas
+   * incluidas. Con 900.000 PINs posibles no reciclarlos no es problema.
+   * (La Nube de Palabras resuelve esto distinto, con un índice único parcial
+   * sobre `pinActive` que sí permite reciclar — ver word-cloud.schema.ts.)
+   */
   async generateUniquePin(): Promise<string> {
     let pin: string;
     let exists = true;
     while (exists) {
       pin = Math.floor(100000 + Math.random() * 900000).toString();
-      const existing = await this.liveQuizModel.findOne({
-        pin,
-        status: { $nin: [LiveQuizStatus.FINISHED] },
-      }).exec();
+      const existing = await this.liveQuizModel.findOne({ pin }).select('_id').exec();
       exists = !!existing;
     }
     return pin;

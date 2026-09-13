@@ -21,6 +21,7 @@ const mongoose_2 = require("mongoose");
 const live_quiz_schema_1 = require("./schemas/live-quiz.schema");
 const live_quiz_scoring_util_1 = require("./live-quiz-scoring.util");
 const users_service_1 = require("../users/users.service");
+const text_normalize_util_1 = require("../common/utils/text-normalize.util");
 let LiveQuizGateway = class LiveQuizGateway {
     constructor(jwtService, liveQuizModel, usersService) {
         this.jwtService = jwtService;
@@ -29,6 +30,7 @@ let LiveQuizGateway = class LiveQuizGateway {
         this.connectedUsers = new Map();
         this.questionTimers = new Map();
         this.currentQuestionAnswers = new Map();
+        this.questionStartTimes = new Map();
     }
     getUser(client) {
         let user = this.connectedUsers.get(client.id);
@@ -65,16 +67,24 @@ let LiveQuizGateway = class LiveQuizGateway {
             this.connectedUsers.delete(client.id);
         }
     }
+    async getAuthorizedQuiz(client, quizId) {
+        const user = this.getUser(client);
+        if (!user) {
+            client.emit('quiz:error', { message: 'Usuario no conectado o sesión expirada' });
+            return null;
+        }
+        const quiz = await this.liveQuizModel.findById(quizId);
+        if (!quiz || quiz.teacherId.toString() !== user.userId) {
+            client.emit('quiz:error', { message: 'Quiz no encontrado o no autorizado para tu usuario' });
+            return null;
+        }
+        return quiz;
+    }
     async handleOpenLobby(client, { quizId }) {
         try {
-            const user = this.getUser(client);
-            if (!user) {
-                return client.emit('quiz:error', { message: 'Usuario no conectado o sesión expirada' });
-            }
-            const quiz = await this.liveQuizModel.findById(quizId);
-            if (!quiz || quiz.teacherId.toString() !== user.userId) {
-                return client.emit('quiz:error', { message: 'Quiz no encontrado o no autorizado para tu usuario' });
-            }
+            const quiz = await this.getAuthorizedQuiz(client, quizId);
+            if (!quiz)
+                return;
             quiz.status = live_quiz_schema_1.LiveQuizStatus.LOBBY;
             quiz.participants = [];
             await quiz.save();
@@ -88,7 +98,7 @@ let LiveQuizGateway = class LiveQuizGateway {
         }
     }
     async handleStartQuiz(client, { quizId }) {
-        const quiz = await this.liveQuizModel.findById(quizId);
+        const quiz = await this.getAuthorizedQuiz(client, quizId);
         if (!quiz)
             return;
         quiz.status = live_quiz_schema_1.LiveQuizStatus.IN_PROGRESS;
@@ -99,7 +109,7 @@ let LiveQuizGateway = class LiveQuizGateway {
         this.sendQuestion(quiz);
     }
     async handleNextQuestion(client, { quizId }) {
-        const quiz = await this.liveQuizModel.findById(quizId);
+        const quiz = await this.getAuthorizedQuiz(client, quizId);
         if (!quiz)
             return;
         this.cancelTimer(quizId);
@@ -116,7 +126,7 @@ let LiveQuizGateway = class LiveQuizGateway {
         }
     }
     async handleShowPodium(client, { quizId }) {
-        const quiz = await this.liveQuizModel.findById(quizId);
+        const quiz = await this.getAuthorizedQuiz(client, quizId);
         if (!quiz)
             return;
         quiz.status = live_quiz_schema_1.LiveQuizStatus.FINISHED;
@@ -125,6 +135,26 @@ let LiveQuizGateway = class LiveQuizGateway {
         this.showPodium(quiz);
         this.cancelTimer(quizId);
         this.currentQuestionAnswers.delete(quizId);
+        this.questionStartTimes.delete(quizId);
+    }
+    async handleKickStudent(client, { quizId, studentUserId }) {
+        const quiz = await this.getAuthorizedQuiz(client, quizId);
+        if (!quiz)
+            return;
+        quiz.participants = quiz.participants.filter(p => p.userId.toString() !== studentUserId);
+        await quiz.save();
+        this.currentQuestionAnswers.get(quizId)?.delete(studentUserId);
+        const room = `quiz:${quizId}`;
+        for (const [socketId, userData] of this.connectedUsers.entries()) {
+            if (userData.userId === studentUserId) {
+                this.server.to(socketId).emit('quiz:kicked', { message: 'Fuiste expulsado de la sala por el docente' });
+                this.server.sockets.sockets.get(socketId)?.leave(room);
+            }
+        }
+        this.server.to(room).emit('lobby:student-left', {
+            userId: studentUserId,
+            totalParticipants: quiz.participants.length,
+        });
     }
     async handleStudentJoin(client, { pin }) {
         const user = this.getUser(client);
@@ -169,7 +199,7 @@ let LiveQuizGateway = class LiveQuizGateway {
             participantCount: quiz.participants.length,
         });
     }
-    async handleStudentAnswer(client, { quizId, questionIndex, answers, responseTimeMs }) {
+    async handleStudentAnswer(client, { quizId, questionIndex, answers }) {
         const user = this.connectedUsers.get(client.id);
         if (!user)
             return;
@@ -183,17 +213,33 @@ let LiveQuizGateway = class LiveQuizGateway {
         }
         answersSet.add(user.userId);
         this.currentQuestionAnswers.set(quizId, answersSet);
+        const questionStartTime = this.questionStartTimes.get(quizId) ?? Date.now();
+        const responseTimeMs = Date.now() - questionStartTime;
         const question = quiz.questions[questionIndex];
-        let isCorrect = false;
+        let correctRatio = 0;
         if (question.type === 'single-choice' || question.type === 'true-false') {
-            isCorrect = answers[0] === question.correctAnswers[0];
+            correctRatio = answers[0] === question.correctAnswers[0] ? 1 : 0;
         }
         else if (question.type === 'multiple-choice') {
             const sortedAns = [...answers].sort();
             const sortedCorr = [...question.correctAnswers].sort();
-            isCorrect = JSON.stringify(sortedAns) === JSON.stringify(sortedCorr);
+            correctRatio = JSON.stringify(sortedAns) === JSON.stringify(sortedCorr) ? 1 : 0;
         }
-        const pointsAwarded = (0, live_quiz_scoring_util_1.calculatePoints)(isCorrect, responseTimeMs, question.timeLimitSeconds * 1000, question.points);
+        else if (question.type === 'fill-blank') {
+            const userAns = (0, text_normalize_util_1.normalizeText)(answers[0]);
+            correctRatio = question.correctAnswers.some(c => (0, text_normalize_util_1.normalizeText)(c) === userAns) ? 1 : 0;
+        }
+        else if (question.type === 'matching') {
+            const totalPairs = question.correctAnswers.length;
+            let correctPairs = 0;
+            for (let i = 0; i < totalPairs; i++) {
+                if (answers[i] && answers[i] === question.correctAnswers[i])
+                    correctPairs++;
+            }
+            correctRatio = totalPairs > 0 ? correctPairs / totalPairs : 0;
+        }
+        const isCorrect = correctRatio >= 1;
+        const pointsAwarded = (0, live_quiz_scoring_util_1.calculatePoints)(correctRatio, responseTimeMs, question.timeLimitSeconds * 1000, question.points);
         const participant = quiz.participants.find(p => p.userId.toString() === user.userId);
         if (participant) {
             participant.totalScore += pointsAwarded;
@@ -240,10 +286,82 @@ let LiveQuizGateway = class LiveQuizGateway {
             this.handleTimerExpired(quizId);
         }
     }
+    async handleStudentRejoin(client, { quizId }) {
+        const user = this.getUser(client);
+        if (!user) {
+            return client.emit('quiz:error', { message: 'Sesión no válida o expirada' });
+        }
+        const quiz = await this.liveQuizModel.findById(quizId);
+        if (!quiz) {
+            return client.emit('quiz:error', { message: 'La sala ya no existe' });
+        }
+        const participant = quiz.participants.find(p => p.userId.toString() === user.userId);
+        if (!participant) {
+            return client.emit('quiz:error', { message: 'No formás parte de esta sala' });
+        }
+        const room = `quiz:${quiz._id}`;
+        client.join(room);
+        if (quiz.status === live_quiz_schema_1.LiveQuizStatus.LOBBY) {
+            client.emit('quiz:resync', {
+                status: 'lobby',
+                quizId: quiz._id,
+                quizTitle: quiz.title,
+                participantCount: quiz.participants.length,
+            });
+            return;
+        }
+        if (quiz.status === live_quiz_schema_1.LiveQuizStatus.IN_PROGRESS) {
+            const q = quiz.questions[quiz.currentQuestionIndex];
+            const hasAnswered = this.currentQuestionAnswers.get(quizId)?.has(user.userId) ?? false;
+            if (hasAnswered) {
+                client.emit('quiz:resync', { status: 'answer-sent' });
+                return;
+            }
+            const startTime = this.questionStartTimes.get(quizId);
+            const elapsedSeconds = startTime ? Math.floor((Date.now() - startTime) / 1000) : 0;
+            const secondsRemaining = Math.max(0, q.timeLimitSeconds - elapsedSeconds);
+            client.emit('quiz:resync', {
+                status: 'question',
+                index: quiz.currentQuestionIndex,
+                total: quiz.questions.length,
+                question: {
+                    type: q.type,
+                    statement: q.statement,
+                    options: q.options,
+                    matchingOptions: q.matchingOptions,
+                    points: q.points,
+                    imageUrl: q.imageUrl,
+                },
+                timeLimit: q.timeLimitSeconds,
+                secondsRemaining,
+            });
+            return;
+        }
+        if (quiz.status === live_quiz_schema_1.LiveQuizStatus.BETWEEN_QUESTIONS) {
+            client.emit('quiz:resync', { status: 'answer-sent' });
+            return;
+        }
+        const ranking = (0, live_quiz_scoring_util_1.generateRanking)(quiz.participants.map(p => ({
+            userId: p.userId.toString(),
+            name: p.name,
+            totalScore: p.totalScore,
+            correctAnswers: p.correctAnswers,
+            totalResponseTimeMs: p.totalResponseTimeMs,
+        })));
+        const rank = ranking.find(r => r.userId === user.userId)?.rank || 0;
+        client.emit('quiz:resync', {
+            status: 'podium',
+            yourRank: rank,
+            totalPoints: participant.totalScore,
+            correctCount: participant.correctAnswers,
+            totalQuestions: quiz.questions.length,
+        });
+    }
     sendQuestion(quiz) {
         const room = `quiz:${quiz._id}`;
         const q = quiz.questions[quiz.currentQuestionIndex];
         this.currentQuestionAnswers.set(quiz._id.toString(), new Set());
+        this.questionStartTimes.set(quiz._id.toString(), Date.now());
         this.server.to(room).emit('quiz:question', {
             index: quiz.currentQuestionIndex,
             total: quiz.questions.length,
@@ -310,14 +428,16 @@ let LiveQuizGateway = class LiveQuizGateway {
                 : 0,
         };
         const distribution = {};
-        q.options.forEach(opt => {
-            const count = currentAnswers.filter(a => a.answers.includes(opt)).length;
-            distribution[opt] = {
-                count,
-                percentage: currentAnswers.length ? (count / currentAnswers.length) * 100 : 0,
-                isCorrect: q.correctAnswers.includes(opt),
-            };
-        });
+        if (q.type === 'single-choice' || q.type === 'true-false' || q.type === 'multiple-choice') {
+            q.options.forEach(opt => {
+                const count = currentAnswers.filter(a => a.answers.includes(opt)).length;
+                distribution[opt] = {
+                    count,
+                    percentage: currentAnswers.length ? (count / currentAnswers.length) * 100 : 0,
+                    isCorrect: q.correctAnswers.includes(opt),
+                };
+            });
+        }
         this.server.to(room).emit('quiz:question-results', {
             questionIndex: quiz.currentQuestionIndex,
             stats,
@@ -407,6 +527,12 @@ __decorate([
     __metadata("design:returntype", Promise)
 ], LiveQuizGateway.prototype, "handleShowPodium", null);
 __decorate([
+    (0, websockets_1.SubscribeMessage)('teacher:kick-student'),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [socket_io_1.Socket, Object]),
+    __metadata("design:returntype", Promise)
+], LiveQuizGateway.prototype, "handleKickStudent", null);
+__decorate([
     (0, websockets_1.SubscribeMessage)('student:join'),
     __metadata("design:type", Function),
     __metadata("design:paramtypes", [socket_io_1.Socket, Object]),
@@ -418,6 +544,12 @@ __decorate([
     __metadata("design:paramtypes", [socket_io_1.Socket, Object]),
     __metadata("design:returntype", Promise)
 ], LiveQuizGateway.prototype, "handleStudentAnswer", null);
+__decorate([
+    (0, websockets_1.SubscribeMessage)('student:rejoin'),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [socket_io_1.Socket, Object]),
+    __metadata("design:returntype", Promise)
+], LiveQuizGateway.prototype, "handleStudentRejoin", null);
 exports.LiveQuizGateway = LiveQuizGateway = __decorate([
     (0, websockets_1.WebSocketGateway)({
         namespace: '/live-quiz',

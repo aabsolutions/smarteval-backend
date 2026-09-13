@@ -34,6 +34,9 @@ let LiveQuizzesController = class LiveQuizzesController {
     findOne(id, req) {
         return this.liveQuizzesService.findOneByTeacher(id, req.user.userId);
     }
+    getReport(id, req) {
+        return this.liveQuizzesService.getReport(id, req.user.userId);
+    }
     update(id, updateLiveQuizDto, req) {
         return this.liveQuizzesService.update(id, updateLiveQuizDto, req.user.userId);
     }
@@ -71,6 +74,15 @@ __decorate([
     __metadata("design:paramtypes", [String, Object]),
     __metadata("design:returntype", void 0)
 ], LiveQuizzesController.prototype, "findOne", null);
+__decorate([
+    (0, common_1.Get)(':id/report'),
+    (0, roles_decorator_1.Roles)('TEACHER', 'ADMIN'),
+    __param(0, (0, common_1.Param)('id')),
+    __param(1, (0, common_1.Request)()),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [String, Object]),
+    __metadata("design:returntype", void 0)
+], LiveQuizzesController.prototype, "getReport", null);
 __decorate([
     (0, common_1.Put)(':id'),
     (0, roles_decorator_1.Roles)('TEACHER', 'ADMIN'),

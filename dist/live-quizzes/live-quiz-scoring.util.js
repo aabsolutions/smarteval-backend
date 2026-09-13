@@ -2,12 +2,12 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.calculatePoints = calculatePoints;
 exports.generateRanking = generateRanking;
-function calculatePoints(isCorrect, responseTimeMs, timeLimitMs, questionPoints = 1) {
-    if (!isCorrect)
+function calculatePoints(correctRatio, responseTimeMs, timeLimitMs, questionPoints = 1) {
+    if (correctRatio <= 0)
         return 0;
-    const basePts = questionPoints * 1000;
+    const basePts = correctRatio * questionPoints * 1000;
     const speedRatio = Math.max(0, 1 - responseTimeMs / timeLimitMs);
-    const speedPts = speedRatio * questionPoints * 500;
+    const speedPts = correctRatio * speedRatio * questionPoints * 500;
     return Math.round(basePts + speedPts);
 }
 function generateRanking(participants) {
