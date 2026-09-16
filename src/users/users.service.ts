@@ -1,4 +1,4 @@
-import { Injectable, OnModuleInit, NotFoundException, BadRequestException } from '@nestjs/common';
+import { Injectable, OnModuleInit, NotFoundException, BadRequestException, ConflictException } from '@nestjs/common';
 import { InjectModel, InjectConnection } from '@nestjs/mongoose';
 import { Model, Connection } from 'mongoose';
 import * as bcrypt from 'bcryptjs';
@@ -32,6 +32,38 @@ export class UsersService implements OnModuleInit {
 
   async findById(id: string): Promise<User | null> {
     return this.userModel.findById(id).select('-password').exec();
+  }
+
+  /**
+   * Resuelve el grupo al que pertenece un usuario con rol STUDENT.
+   * El vínculo User -> Student es por `identifier === user.username`
+   * (mismo criterio que usa getUserInstitutionLogo).
+   * Devuelve null para cualquier otro rol o si el alumno no tiene grupo.
+   */
+  async getUserGroup(user: User): Promise<{ id: string; name: string; jornada: string; nivel: string } | null> {
+    const role = user.roles?.[0]?.name;
+    if (role !== 'STUDENT') return null;
+
+    try {
+      const StudentModel = this.connection.model('Student');
+      const GroupModel = this.connection.model('Group');
+
+      const student = await StudentModel.findOne({ identifier: user.username }).exec();
+      if (!student || !student.groupId) return null;
+
+      const group = await GroupModel.findById(student.groupId).exec();
+      if (!group) return null;
+
+      return {
+        id: group._id.toString(),
+        name: group.name,
+        jornada: group.jornada,
+        nivel: group.nivel,
+      };
+    } catch (error) {
+      console.error('Error fetching user group:', error);
+      return null;
+    }
   }
 
   async getUserInstitutionLogo(user: User): Promise<string | null> {
@@ -112,7 +144,24 @@ export class UsersService implements OnModuleInit {
       query.$unset = { email: 1 };
     }
     
-    const updatedUser = await this.userModel.findByIdAndUpdate(id, query, { new: true }).select('-password').exec();
+    let updatedUser: User | null;
+    try {
+      updatedUser = await this.userModel.findByIdAndUpdate(id, query, { new: true }).select('-password').exec();
+    } catch (error: any) {
+      // email/username/cedula tienen indice unique. Sin esto, el duplicate key
+      // de Mongo llega al filtro global como 500 'Internal server error' y el
+      // cliente no puede distinguir un dato ya usado de una caida del servidor.
+      if (error?.code === 11000) {
+        const field = Object.keys(error?.keyPattern ?? {})[0];
+        const messages: Record<string, string> = {
+          email: 'Ese correo ya está registrado por otro usuario',
+          username: 'Ese nombre de usuario ya está registrado',
+          cedula: 'Esa cédula ya está registrada',
+        };
+        throw new ConflictException(messages[field] ?? 'El dato ingresado ya está registrado');
+      }
+      throw error;
+    }
     
     if (updatedUser && (updateData.name || updateData.email !== undefined)) {
       const syncData: any = {};

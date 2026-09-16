@@ -8,6 +8,7 @@ import { ConfigService } from '@nestjs/config';
 import * as bcrypt from 'bcryptjs';
 import { UsersService } from '../users/users.service';
 import { LoginDto } from './dto/login.dto';
+import { ACCESS_TOKEN_TTL_SECONDS } from './auth.constants';
 
 @Injectable()
 export class AuthService {
@@ -33,7 +34,7 @@ export class AuthService {
       throw new UnauthorizedException('Credenciales inválidas');
     }
 
-    const expiresIn = 3600; // 1 hora en segundos
+    const expiresIn = ACCESS_TOKEN_TTL_SECONDS;
 
     const payload = {
       sub: user._id.toString(),
@@ -60,6 +61,11 @@ export class AuthService {
     const logoUrl = await this.usersService.getUserInstitutionLogo(user);
     if (logoUrl) {
       userObj.institutionLogo = logoUrl;
+    }
+
+    const group = await this.usersService.getUserGroup(user);
+    if (group) {
+      userObj.group = group;
     }
 
     return {
@@ -97,7 +103,7 @@ export class AuthService {
       return {
         access_token: newAccessToken,
         token_type: 'bearer',
-        expires_in: 3600,
+        expires_in: ACCESS_TOKEN_TTL_SECONDS,
       };
     } catch {
       throw new UnauthorizedException('Refresh token inválido o expirado');
@@ -118,6 +124,11 @@ export class AuthService {
     const logoUrl = await this.usersService.getUserInstitutionLogo(user);
     if (logoUrl) {
       userObj.institutionLogo = logoUrl;
+    }
+
+    const group = await this.usersService.getUserGroup(user);
+    if (group) {
+      userObj.group = group;
     }
 
     return { id, ...userObj };
