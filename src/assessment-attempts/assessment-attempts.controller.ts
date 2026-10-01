@@ -72,8 +72,8 @@ export class AssessmentAttemptsController {
 
   @Get('teacher/student-history/:studentId')
   @Roles('TEACHER', 'ADMIN', 'SUPERADMIN')
-  getStudentHistoryForTeacher(@Param('studentId') studentId: string) {
-    return this.attemptsService.getStudentHistoryByProfileId(studentId);
+  getStudentHistoryForTeacher(@Param('studentId') studentId: string, @Request() req) {
+    return this.attemptsService.getStudentHistoryByProfileId(studentId, req.user);
   }
 
   @Get('status/:assessmentId')
@@ -89,7 +89,7 @@ export class AssessmentAttemptsController {
     const isOnlyStudent = roles.length === 1 && roles[0].name === 'STUDENT';
     
     if (!isOnlyStudent) {
-      return this.attemptsService.getAttemptDetailsForTeacher(attemptId);
+      return this.attemptsService.getAttemptDetailsForTeacher(attemptId, req.user);
     }
     return this.attemptsService.getAttemptDetails(attemptId, req.user.userId || req.user.sub);
   }

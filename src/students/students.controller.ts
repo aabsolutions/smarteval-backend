@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Body, Put, Param, Delete, UseGuards } from '@nestjs/common';
+import { Controller, Get, Post, Body, Put, Param, Delete, UseGuards, Request } from '@nestjs/common';
 import { StudentsService } from './students.service';
 import { CreateStudentDto } from './dto/create-student.dto';
 import { UpdateStudentDto } from './dto/update-student.dto';
@@ -26,14 +26,14 @@ export class StudentsController {
 
   @Roles('SUPERADMIN', 'ADMIN', 'TEACHER')
   @Get()
-  findAll() {
-    return this.studentsService.findAll();
+  findAll(@Request() req) {
+    return this.studentsService.findAllForRequester(req.user);
   }
 
   @Roles('SUPERADMIN', 'ADMIN', 'TEACHER')
   @Get(':id')
-  findOne(@Param('id') id: string) {
-    return this.studentsService.findOne(id);
+  findOne(@Param('id') id: string, @Request() req) {
+    return this.studentsService.findOneForRequester(id, req.user);
   }
 
   @Roles('SUPERADMIN', 'ADMIN')

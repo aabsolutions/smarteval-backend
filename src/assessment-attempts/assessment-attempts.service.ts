@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
+import { Injectable, NotFoundException, BadRequestException, ForbiddenException } from '@nestjs/common';
 import { InjectModel, InjectConnection } from '@nestjs/mongoose';
 import { Model, Types, Connection } from 'mongoose';
 import { AssessmentAttempt, AssessmentAttemptDocument, AttemptStatus, AttemptSource } from './assessment-attempt.schema';
@@ -581,12 +581,34 @@ export class AssessmentAttemptsService {
     });
   }
 
-  async getStudentHistoryByProfileId(studentProfileId: string): Promise<any[]> {
+  /**
+   * Historial de un alumno visto por personal docente/administrativo.
+   *
+   * `requester` llega del JWT. ADMIN y SUPERADMIN ven cualquier alumno; un
+   * TEACHER solo los de grupos asignados a su perfil Teacher. Sin este chequeo
+   * cualquier docente podía leer el historial de cualquier alumno con solo
+   * conocer el ID.
+   */
+  async getStudentHistoryByProfileId(
+    studentProfileId: string,
+    requester: { username: string; roles: any[] },
+  ): Promise<any[]> {
     const StudentModel = this.connection.model('Student');
     const UserModel = this.connection.model('User');
 
+    // Un ID mal formado haría explotar findById con CastError → 500.
+    if (!Types.ObjectId.isValid(studentProfileId)) {
+      throw new NotFoundException('Student profile not found');
+    }
+
     const student = await StudentModel.findById(studentProfileId).exec();
     if (!student) throw new NotFoundException('Student profile not found');
+
+    const roles: string[] = (requester?.roles ?? []).map((r: any) => r.name ?? r);
+    const isStaff = roles.includes('ADMIN') || roles.includes('SUPERADMIN');
+    if (!isStaff) {
+      await this.assertTeacherOwnsGroup(student.groupId, requester?.username);
+    }
 
     const user = await UserModel.findOne({ username: student.identifier }).exec();
     if (!user) {
@@ -594,6 +616,27 @@ export class AssessmentAttemptsService {
     }
 
     return this.getStudentHistory(user._id.toString());
+  }
+
+  /**
+   * El vínculo docente↔alumno es Student.groupId → Group.teacher → Teacher,
+   * y el Teacher se resuelve por `identifier === username` (mismo criterio que
+   * GroupsService.findAll). Se responde 403 tanto si el alumno no tiene grupo
+   * como si el grupo es de otro docente: no se distingue para no filtrar
+   * información sobre alumnos ajenos.
+   */
+  private async assertTeacherOwnsGroup(groupId: any, username?: string): Promise<void> {
+    const forbidden = new ForbiddenException('No tenés acceso a los datos de este estudiante');
+    if (!groupId || !username) throw forbidden;
+
+    const TeacherModel = this.connection.model('Teacher');
+    const GroupModel = this.connection.model('Group');
+
+    const teacher = await TeacherModel.findOne({ identifier: username }).select('_id').lean().exec();
+    if (!teacher) throw forbidden;
+
+    const owns = await GroupModel.exists({ _id: groupId, teacher: (teacher as any)._id });
+    if (!owns) throw forbidden;
   }
 
   async getAttemptsByAssessment(assessmentId: string, studentId: string): Promise<AssessmentAttempt[]> {
@@ -618,9 +661,37 @@ export class AssessmentAttemptsService {
     };
   }
 
-  async getAttemptDetailsForTeacher(attemptId: string): Promise<any> {
+  /**
+   * Detalle de un intento (con respuestas) para personal no-alumno.
+   *
+   * ADMIN/SUPERADMIN ven cualquiera. Un TEACHER ve el intento si el examen es
+   * suyo O si el alumno está en uno de sus grupos — lo segundo es necesario
+   * porque el diálogo de progreso del web lista exámenes de otros docentes.
+   */
+  async getAttemptDetailsForTeacher(
+    attemptId: string,
+    requester: { userId: string; username: string; roles: any[] },
+  ): Promise<any> {
+    if (!Types.ObjectId.isValid(attemptId)) throw new NotFoundException('Attempt not found');
+
     const attempt = await this.attemptModel.findById(attemptId).populate('assessmentId').populate('studentId', 'name username email');
     if (!attempt) throw new NotFoundException('Attempt not found');
+
+    const roles: string[] = (requester?.roles ?? []).map((r: any) => r.name ?? r);
+    const isStaff = roles.includes('ADMIN') || roles.includes('SUPERADMIN');
+    if (!isStaff) {
+      const assessment: any = attempt.assessmentId;
+      const ownsAssessment = !!assessment?.teacherId && assessment.teacherId.toString() === requester?.userId;
+      if (!ownsAssessment) {
+        const studentUsername = (attempt.studentId as any)?.username;
+        const StudentModel = this.connection.model('Student');
+        const profile: any = studentUsername
+          ? await StudentModel.findOne({ identifier: studentUsername }).select('groupId').lean().exec()
+          : null;
+        await this.assertTeacherOwnsGroup(profile?.groupId, requester?.username);
+      }
+    }
+
     return this.sanitizeAttempt(attempt);
   }
 

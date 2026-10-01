@@ -40,4 +40,10 @@ export class TeachersController {
   remove(@Param('id') id: string) {
     return this.teachersService.remove(id);
   }
+
+  @Roles('SUPERADMIN', 'ADMIN')
+  @Post(':id/reset-password')
+  resetPassword(@Param('id') id: string) {
+    return this.teachersService.resetPassword(id);
+  }
 }

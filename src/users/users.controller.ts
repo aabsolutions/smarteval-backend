@@ -37,14 +37,32 @@ export class UsersController {
     @Query('page') page: string = '1',
     @Query('limit') limit: string = '10',
     @Query('search') search?: string,
+    @Query('role') role?: string,
   ) {
     const userRole = req.user.roles[0].name;
     // SUPERADMIN can see everyone. ADMIN can only see TEACHER and STUDENT.
-    const allowedRoles = userRole === 'SUPERADMIN' 
-      ? ['SUPERADMIN', 'ADMIN', 'TEACHER', 'STUDENT'] 
+    const allowedRoles = userRole === 'SUPERADMIN'
+      ? ['SUPERADMIN', 'ADMIN', 'TEACHER', 'STUDENT']
       : ['TEACHER', 'STUDENT'];
-    
-    return this.usersService.findAll(allowedRoles, parseInt(page), parseInt(limit), search);
+
+    // El filtro por rol nunca puede ampliar lo que ya permite allowedRoles:
+    // un ADMIN pidiendo ?role=SUPERADMIN recibe un filtro descartado, no la lista.
+    const scopedRoles = role && allowedRoles.includes(role) ? [role] : allowedRoles;
+
+    return this.usersService.findAll(scopedRoles, parseInt(page), parseInt(limit), search);
+  }
+
+  // Declarado antes que @Get(':id'): Nest resuelve las rutas en orden y
+  // 'stats' entraría como :id si se declarara después.
+  @Roles('SUPERADMIN', 'ADMIN')
+  @Get('stats')
+  async getStats(@Request() req: any) {
+    const userRole = req.user.roles[0].name;
+    const allowedRoles = userRole === 'SUPERADMIN'
+      ? ['SUPERADMIN', 'ADMIN', 'TEACHER', 'STUDENT']
+      : ['TEACHER', 'STUDENT'];
+
+    return this.usersService.getStats(allowedRoles);
   }
 
   @Roles('SUPERADMIN', 'ADMIN')

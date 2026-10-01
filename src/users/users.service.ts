@@ -4,6 +4,9 @@ import { Model, Connection } from 'mongoose';
 import * as bcrypt from 'bcryptjs';
 import * as crypto from 'crypto';
 import { User } from './schemas/user.schema';
+import { Institution } from '../institutions/schemas/institution.schema';
+import { Group } from '../groups/schemas/group.schema';
+import { Assessment } from '../assessments/assessment.schema';
 import { NotificationsService } from '../notifications/notifications.service';
 import { CloudinaryService } from '../cloudinary/cloudinary.service';
 
@@ -17,6 +20,9 @@ function escapeRegex(value: string): string {
 export class UsersService implements OnModuleInit {
   constructor(
     @InjectModel(User.name) private readonly userModel: Model<User>,
+    @InjectModel(Institution.name) private readonly institutionModel: Model<Institution>,
+    @InjectModel(Group.name) private readonly groupModel: Model<Group>,
+    @InjectModel(Assessment.name) private readonly assessmentModel: Model<Assessment>,
     @InjectConnection() private readonly connection: Connection,
     private readonly notificationsService: NotificationsService,
     private readonly cloudinaryService: CloudinaryService
@@ -125,6 +131,53 @@ export class UsersService implements OnModuleInit {
     ]);
     
     return { data, total };
+  }
+
+  /**
+   * Contadores para el dashboard de administración.
+   *
+   * `allowedRoles` recorta lo que se cuenta con el mismo criterio que findAll:
+   * un ADMIN no debe enterarse de cuántos SUPERADMIN/ADMIN existen.
+   *
+   * El criterio de "activa" replica el de reports.service.ts (getTeacherSummary):
+   * isActive y la ventana startTime/endTime conteniendo al ahora.
+   */
+  async getStats(allowedRoles: string[]): Promise<{
+    users: Record<string, number>;
+    totalUsers: number;
+    institutions: number;
+    groups: number;
+    activeAssessments: number;
+  }> {
+    const now = new Date();
+    const scope = { 'roles.name': { $in: allowedRoles } };
+
+    const [roleCounts, totalUsers, institutions, groups, activeAssessments] = await Promise.all([
+      this.userModel.aggregate([
+        { $match: scope },
+        { $unwind: '$roles' },
+        // Segundo $match: tras el $unwind hay que descartar los roles fuera de
+        // scope de un usuario que sí entró por tener otro rol permitido.
+        { $match: { 'roles.name': { $in: allowedRoles } } },
+        { $group: { _id: '$roles.name', count: { $sum: 1 } } },
+      ]).exec(),
+      this.userModel.countDocuments(scope).exec(),
+      this.institutionModel.countDocuments().exec(),
+      this.groupModel.countDocuments().exec(),
+      this.assessmentModel.countDocuments({
+        isActive: true,
+        startTime: { $lte: now },
+        endTime: { $gte: now },
+      }).exec(),
+    ]);
+
+    // Se siembran los roles permitidos en cero para que el cliente reciba
+    // siempre las mismas claves aunque un rol no tenga usuarios todavía.
+    const users: Record<string, number> = {};
+    for (const role of allowedRoles) users[role] = 0;
+    for (const row of roleCounts) users[row._id] = row.count;
+
+    return { users, totalUsers, institutions, groups, activeAssessments };
   }
 
   async update(id: string, updateData: any, file?: Express.Multer.File): Promise<User | null> {

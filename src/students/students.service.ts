@@ -1,6 +1,6 @@
-import { Injectable, NotFoundException, ConflictException, BadRequestException } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
+import { Injectable, NotFoundException, ConflictException, BadRequestException, ForbiddenException } from '@nestjs/common';
+import { InjectModel, InjectConnection } from '@nestjs/mongoose';
+import { Model, Types, Connection } from 'mongoose';
 import { CreateStudentDto } from './dto/create-student.dto';
 import { UpdateStudentDto } from './dto/update-student.dto';
 import { Student } from './schemas/student.schema';
@@ -15,7 +15,8 @@ export class StudentsService {
     @InjectModel(Student.name) private studentModel: Model<Student>,
     private usersService: UsersService,
     private notificationsService: NotificationsService,
-    private assessmentAttemptsService: AssessmentAttemptsService
+    private assessmentAttemptsService: AssessmentAttemptsService,
+    @InjectConnection() private readonly connection: Connection,
   ) {}
 
   async create(createStudentDto: CreateStudentDto): Promise<Student> {
@@ -81,6 +82,57 @@ export class StudentsService {
     return this.studentModel.find().populate({ path: 'groupId', select: 'name institution nivel', populate: { path: 'institution', select: 'name' } }).sort({ name: 1 }).exec();
   }
 
+  /**
+   * Listado visto desde un endpoint. ADMIN/SUPERADMIN ven todo; un TEACHER
+   * solo los alumnos de los grupos asignados a su perfil Teacher. Antes
+   * cualquier docente recibía el padrón completo de la plataforma.
+   */
+  async findAllForRequester(requester: { username: string; roles: any[] }): Promise<Student[]> {
+    if (this.isStaff(requester)) return this.findAll();
+
+    const groupIds = await this.teacherGroupIds(requester?.username);
+    if (groupIds.length === 0) return [];
+
+    return this.studentModel
+      .find({ groupId: { $in: groupIds } })
+      .populate({ path: 'groupId', select: 'name institution nivel', populate: { path: 'institution', select: 'name' } })
+      .sort({ name: 1 })
+      .exec();
+  }
+
+  /** Mismo criterio que findAllForRequester, para un solo alumno. */
+  async findOneForRequester(id: string, requester: { username: string; roles: any[] }): Promise<Student> {
+    if (!Types.ObjectId.isValid(id)) {
+      throw new NotFoundException(`Estudiante con ID ${id} no encontrado`);
+    }
+    const student = await this.findOne(id);
+    if (this.isStaff(requester)) return student;
+
+    const groupIds = await this.teacherGroupIds(requester?.username);
+    // groupId viene poblado por findOne: se compara contra su _id.
+    const studentGroupId = (student.groupId as any)?._id?.toString() ?? student.groupId?.toString();
+    if (!studentGroupId || !groupIds.some((g) => g.toString() === studentGroupId)) {
+      throw new ForbiddenException('No tenés acceso a los datos de este estudiante');
+    }
+    return student;
+  }
+
+  private isStaff(requester: { roles: any[] }): boolean {
+    const roles: string[] = (requester?.roles ?? []).map((r: any) => r.name ?? r);
+    return roles.includes('ADMIN') || roles.includes('SUPERADMIN');
+  }
+
+  /**
+   * Grupos del docente. El vínculo es Teacher.identifier === User.username y
+   * Group.teacher → Teacher._id (mismo criterio que GroupsService.findAll).
+   */
+  private async teacherGroupIds(username?: string): Promise<Types.ObjectId[]> {
+    if (!username) return [];
+    const teacher: any = await this.connection.model('Teacher').findOne({ identifier: username }).select('_id').lean().exec();
+    if (!teacher) return [];
+    return this.connection.model('Group').distinct('_id', { teacher: teacher._id }).exec();
+  }
+
   async findOne(id: string): Promise<Student> {
     const student = await this.studentModel.findById(id).populate({ path: 'groupId', select: 'name institution nivel', populate: { path: 'institution', select: 'name' } }).exec();
     if (!student) {
@@ -106,8 +158,14 @@ export class StudentsService {
     }
 
     const oldIdentifier = student.identifier;
-    
-    const query: any = { $set: { ...updateStudentDto } };
+
+    // La contraseña vive SOLO en User, hasheada. Antes viajaba en el $set y
+    // Mongoose la descartaba en silencio (Student no la declara y el schema es
+    // strict), así que el User seguía con la clave vieja: el form de edición
+    // del web decía "actualizado" y el alumno no podía entrar con la nueva.
+    const { password, ...profileData } = updateStudentDto;
+
+    const query: any = { $set: { ...profileData } };
     
     if (updateStudentDto.email === '') {
       delete query.$set.email;
@@ -118,11 +176,24 @@ export class StudentsService {
       .findByIdAndUpdate(id, query, { new: true })
       .exec();
 
-    // Sincronizar el identifier de acceso si cambió
+    // Sincronizar el acceso: identifier → username y, si vino, la nueva clave
+    // (users.service#update la hashea).
+    const userChanges: any = {};
     if (updateStudentDto.identifier && updateStudentDto.identifier !== oldIdentifier) {
+      userChanges.username = updateStudentDto.identifier;
+    }
+    if (password && password.trim() !== '') {
+      userChanges.password = password;
+    }
+    // User.name es el que muestran el login, el perfil y las notificaciones.
+    // La sync User → Student ya existía (users.service#update); faltaba esta.
+    if (profileData.name && profileData.name !== student.name) {
+      userChanges.name = profileData.name;
+    }
+    if (Object.keys(userChanges).length > 0) {
       const user = await this.usersService.findByUsername(oldIdentifier);
       if (user) {
-        await this.usersService.update(user._id.toString(), { username: updateStudentDto.identifier });
+        await this.usersService.update(user._id.toString(), userChanges);
       }
     }
 
