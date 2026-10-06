@@ -98,6 +98,27 @@ export class AssessmentAttempt {
 
   @Prop({ required: true, enum: AttemptSource, default: AttemptSource.ONLINE })
   source: AttemptSource;
+
+  // Anulación: el intento conserva sus respuestas. El docente asigna una nota
+  // sobre 10 (`annulledGrade`); `score` se recalcula proporcional a `maxScore`
+  // y `originalScore` guarda la nota calculada para poder deshacer.
+  @Prop({ default: false })
+  isAnnulled: boolean;
+
+  @Prop()
+  annulmentReason?: string;
+
+  @Prop()
+  annulledGrade?: number;
+
+  @Prop()
+  originalScore?: number;
+
+  @Prop()
+  annulledAt?: Date;
+
+  @Prop({ type: Types.ObjectId, ref: 'User' })
+  annulledBy?: Types.ObjectId;
 }
 
 export const AssessmentAttemptSchema = SchemaFactory.createForClass(AssessmentAttempt);

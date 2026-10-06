@@ -677,21 +677,110 @@ export class AssessmentAttemptsService {
     const attempt = await this.attemptModel.findById(attemptId).populate('assessmentId').populate('studentId', 'name username email');
     if (!attempt) throw new NotFoundException('Attempt not found');
 
+    await this.assertCanManageAttempt(attempt, requester);
+
+    return this.sanitizeAttempt(attempt);
+  }
+
+  /**
+   * Espera el intento con `assessmentId` y `studentId` populados.
+   * ADMIN/SUPERADMIN pasan siempre; un TEACHER si el examen es suyo o si el
+   * alumno está en uno de sus grupos.
+   */
+  private async assertCanManageAttempt(
+    attempt: any,
+    requester: { userId: string; username: string; roles: any[] },
+  ): Promise<void> {
     const roles: string[] = (requester?.roles ?? []).map((r: any) => r.name ?? r);
     const isStaff = roles.includes('ADMIN') || roles.includes('SUPERADMIN');
-    if (!isStaff) {
-      const assessment: any = attempt.assessmentId;
-      const ownsAssessment = !!assessment?.teacherId && assessment.teacherId.toString() === requester?.userId;
-      if (!ownsAssessment) {
-        const studentUsername = (attempt.studentId as any)?.username;
-        const StudentModel = this.connection.model('Student');
-        const profile: any = studentUsername
-          ? await StudentModel.findOne({ identifier: studentUsername }).select('groupId').lean().exec()
-          : null;
-        await this.assertTeacherOwnsGroup(profile?.groupId, requester?.username);
-      }
+    if (isStaff) return;
+
+    const assessment: any = attempt.assessmentId;
+    const ownsAssessment = !!assessment?.teacherId && assessment.teacherId.toString() === requester?.userId;
+    if (ownsAssessment) return;
+
+    const studentUsername = (attempt.studentId as any)?.username;
+    const StudentModel = this.connection.model('Student');
+    const profile: any = studentUsername
+      ? await StudentModel.findOne({ identifier: studentUsername }).select('groupId').lean().exec()
+      : null;
+    await this.assertTeacherOwnsGroup(profile?.groupId, requester?.username);
+  }
+
+  /**
+   * Anula un intento finalizado. Las respuestas se conservan intactas. `grade`
+   * es la nota asignada sobre 10; `score` se recalcula proporcional a
+   * `maxScore` para que reportes, promedios y "mejor intento" usen la nota
+   * vigente. La nota calculada queda en `originalScore`; re-anular solo
+   * actualiza motivo y nota (no pisa `originalScore`).
+   */
+  async annulAttempt(
+    attemptId: string,
+    reason: string,
+    grade: number,
+    requester: { userId: string; username: string; roles: any[] },
+  ): Promise<any> {
+    if (!Types.ObjectId.isValid(attemptId)) throw new NotFoundException('Attempt not found');
+
+    const trimmedReason = (reason ?? '').toString().trim();
+    if (!trimmedReason) throw new BadRequestException('El motivo de la anulación es obligatorio');
+
+    const numericGrade = Number(grade);
+    if (grade === null || grade === undefined || !Number.isFinite(numericGrade)) {
+      throw new BadRequestException('La calificación asignada es obligatoria');
     }
 
+    const attempt = await this.attemptModel.findById(attemptId).populate('assessmentId').populate('studentId', 'name username email');
+    if (!attempt) throw new NotFoundException('Attempt not found');
+
+    await this.assertCanManageAttempt(attempt, requester);
+
+    if (attempt.status !== AttemptStatus.COMPLETED) {
+      throw new BadRequestException('Solo se pueden anular intentos finalizados');
+    }
+    if (numericGrade < 0 || numericGrade > 10) {
+      throw new BadRequestException('La calificación debe estar entre 0 y 10');
+    }
+
+    if (!attempt.isAnnulled) {
+      attempt.originalScore = attempt.score;
+    }
+    attempt.isAnnulled = true;
+    attempt.annulmentReason = trimmedReason;
+    attempt.annulledGrade = numericGrade;
+    attempt.score = (numericGrade / 10) * (attempt.maxScore || 0);
+    attempt.annulledAt = new Date();
+    if (requester?.userId && Types.ObjectId.isValid(requester.userId)) {
+      attempt.annulledBy = new Types.ObjectId(requester.userId);
+    }
+
+    await attempt.save();
+    return this.sanitizeAttempt(attempt);
+  }
+
+  /** Revierte una anulación: restaura la nota calculada y limpia los datos. */
+  async unannulAttempt(
+    attemptId: string,
+    requester: { userId: string; username: string; roles: any[] },
+  ): Promise<any> {
+    if (!Types.ObjectId.isValid(attemptId)) throw new NotFoundException('Attempt not found');
+
+    const attempt = await this.attemptModel.findById(attemptId).populate('assessmentId').populate('studentId', 'name username email');
+    if (!attempt) throw new NotFoundException('Attempt not found');
+
+    await this.assertCanManageAttempt(attempt, requester);
+
+    if (!attempt.isAnnulled) throw new BadRequestException('El intento no está anulado');
+
+    attempt.score = attempt.originalScore ?? attempt.score;
+    attempt.isAnnulled = false;
+    attempt.annulmentReason = undefined;
+    attempt.annulledGrade = undefined;
+    attempt.originalScore = undefined;
+    attempt.annulledAt = undefined;
+    attempt.annulledBy = undefined;
+
+    await attempt.save();
     return this.sanitizeAttempt(attempt);
   }
 

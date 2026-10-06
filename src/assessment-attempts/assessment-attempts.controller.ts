@@ -106,6 +106,23 @@ export class AssessmentAttemptsController {
     return this.attemptsService.archiveAttempt(id);
   }
 
+  @Patch(':id/annul')
+  @Roles('TEACHER', 'ADMIN', 'SUPERADMIN')
+  annulAttempt(
+    @Param('id') id: string,
+    @Body('reason') reason: string,
+    @Body('grade') grade: number,
+    @Request() req
+  ) {
+    return this.attemptsService.annulAttempt(id, reason, grade, req.user);
+  }
+
+  @Patch(':id/unannul')
+  @Roles('TEACHER', 'ADMIN', 'SUPERADMIN')
+  unannulAttempt(@Param('id') id: string, @Request() req) {
+    return this.attemptsService.unannulAttempt(id, req.user);
+  }
+
   @Get(':assessmentId/archived')
   @Roles('TEACHER', 'ADMIN')
   getArchivedAttempts(@Param('assessmentId') assessmentId: string) {

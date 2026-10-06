@@ -136,7 +136,12 @@ export class ReportsService {
           isTimeout: attempt.isTimeout,
           outOfTime: attempt.outOfTime,
           attemptNumber: (attempt as any).attemptNumber,
-          isHighestScore: (attempt as any).isHighestScore
+          isHighestScore: (attempt as any).isHighestScore,
+          isAnnulled: !!attempt.isAnnulled,
+          annulmentReason: attempt.annulmentReason,
+          annulledGrade: attempt.annulledGrade,
+          originalScore: attempt.originalScore,
+          annulledAt: attempt.annulledAt
         };
       });
 
