@@ -23,6 +23,11 @@ describe('scoreAnswers', () => {
     expect(() => scoreAnswers(key, answers, duration)).toThrow(AnswerError);
   });
 
+  it('una palabra no adivinada llega sin valores y no suma', () => {
+    const words = buildAnswerKey('words', [{ word: 'ñandú' }, { word: 'sol' }]);
+    expect(scoreAnswers(words, [{ ref: '0', values: [] }, { ref: '1', values: ['sol'] }], 9999)).toBe(1);
+  });
+
   it('en grupos omite lo que pertenece a todas las categorías', () => {
     const groups = buildAnswerKey('groups', [
       { category: 'A', items: ['x', 'comun'] },

@@ -71,6 +71,8 @@ describe('acceptsContent', () => {
     expect(acceptsContent('memory', 'pairs')).toBe(true);
     expect(acceptsContent('sort', 'groups')).toBe(true);
     expect(acceptsContent('sort', 'pairs')).toBe(false);
+    expect(acceptsContent('hangman', 'words')).toBe(true);
+    expect(acceptsContent('anagram', 'pairs')).toBe(false);
     expect(acceptsContent('constructor', 'items')).toBe(false);
   });
 });

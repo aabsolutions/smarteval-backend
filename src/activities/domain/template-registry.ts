@@ -11,6 +11,8 @@ export const TEMPLATES: Record<string, readonly ContentType[]> = {
   match: ['questions', 'pairs', 'words'],
   memory: ['questions', 'pairs', 'words'],
   sort: ['groups'],
+  hangman: ['words'],
+  anagram: ['words'],
   wheel: ['questions', 'pairs', 'groups', 'words', 'items'],
 };
 
