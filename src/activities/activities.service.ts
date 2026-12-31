@@ -7,6 +7,7 @@ import { importQuestions, ImportResult } from './domain/import-questions';
 import { acceptsContent } from './domain/template-registry';
 import { ImportActivityQuestionsDto } from './dto/import-activity-questions.dto';
 import { SaveActivityDto } from './dto/save-activity.dto';
+import { ActivityPlay, ActivityPlayDocument } from './schemas/activity-play.schema';
 import { Activity, ActivityDocument } from './schemas/activity.schema';
 
 const MAX_TITLE_LENGTH = 120;
@@ -15,6 +16,7 @@ const MAX_TITLE_LENGTH = 120;
 export class ActivitiesService {
   constructor(
     @InjectModel(Activity.name) private activityModel: Model<ActivityDocument>,
+    @InjectModel(ActivityPlay.name) private playModel: Model<ActivityPlayDocument>,
     @InjectModel(Question.name) private questionModel: Model<QuestionDocument>,
   ) {}
 
@@ -34,6 +36,7 @@ export class ActivitiesService {
             contentType: 1,
             templateKey: 1,
             updatedAt: 1,
+            share: 1,
             itemCount: { $size: '$content' },
           },
         },
@@ -71,6 +74,7 @@ export class ActivitiesService {
   async remove(id: string, teacherId: string): Promise<void> {
     const { deletedCount } = await this.activityModel.deleteOne(this.ownedBy(id, teacherId)).exec();
     if (!deletedCount) throw this.notFound();
+    await this.playModel.deleteMany({ activityId: new Types.ObjectId(id) }).exec();
   }
 
   /** No persiste: devuelve el contenido convertido para que el editor lo sume. */

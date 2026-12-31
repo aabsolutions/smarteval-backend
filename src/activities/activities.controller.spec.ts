@@ -6,6 +6,8 @@ import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { Question } from '../questions/question.schema';
 import { ActivitiesController } from './activities.controller';
 import { ActivitiesService } from './activities.service';
+import { ActivitySharingService } from './activity-sharing.service';
+import { ActivityPlay } from './schemas/activity-play.schema';
 import { Activity } from './schemas/activity.schema';
 
 const TEACHER_ID = 'a'.repeat(24);
@@ -45,6 +47,8 @@ describe('ActivitiesController', () => {
       providers: [
         ActivitiesService,
         { provide: getModelToken(Activity.name), useValue: activityModel },
+        ActivitySharingService,
+        { provide: getModelToken(ActivityPlay.name), useValue: {} },
         { provide: getModelToken(Question.name), useValue: questionModel },
       ],
     })

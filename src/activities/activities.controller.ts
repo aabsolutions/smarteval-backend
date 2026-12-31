@@ -3,14 +3,19 @@ import { Roles } from '../auth/decorators/roles.decorator';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { ActivitiesService } from './activities.service';
+import { ActivitySharingService } from './activity-sharing.service';
 import { ImportActivityQuestionsDto } from './dto/import-activity-questions.dto';
 import { SaveActivityDto } from './dto/save-activity.dto';
+import { ShareActivityDto } from './dto/share-activity.dto';
 
 @Controller('activities')
 @UseGuards(JwtAuthGuard, RolesGuard)
 @Roles('TEACHER', 'ADMIN')
 export class ActivitiesController {
-  constructor(private readonly activitiesService: ActivitiesService) {}
+  constructor(
+    private readonly activitiesService: ActivitiesService,
+    private readonly sharingService: ActivitySharingService,
+  ) {}
 
   @Post()
   create(@Body() dto: SaveActivityDto, @Request() req) {
@@ -40,6 +45,21 @@ export class ActivitiesController {
   @Post(':id/duplicate')
   duplicate(@Param('id') id: string, @Request() req) {
     return this.activitiesService.duplicate(id, req.user.userId);
+  }
+
+  @Put(':id/share')
+  share(@Param('id') id: string, @Body() dto: ShareActivityDto, @Request() req) {
+    return this.sharingService.share(id, dto, req.user.userId);
+  }
+
+  @Get(':id/plays')
+  getResults(@Param('id') id: string, @Request() req) {
+    return this.sharingService.getResults(id, req.user.userId);
+  }
+
+  @Delete(':id/plays/:playId')
+  removePlayer(@Param('id') id: string, @Param('playId') playId: string, @Request() req) {
+    return this.sharingService.removePlayer(id, playId, req.user.userId);
   }
 
   @Delete(':id')

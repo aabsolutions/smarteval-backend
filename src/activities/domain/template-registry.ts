@@ -14,6 +14,13 @@ export const TEMPLATES: Record<string, readonly ContentType[]> = {
 
 export const TEMPLATE_KEYS = Object.keys(TEMPLATES);
 
+/** Sin puntaje no hay partidas que registrar ni ranking. */
+const UNSCORED = ['wheel'];
+
+export function isScored(templateKey: string): boolean {
+  return !UNSCORED.includes(templateKey);
+}
+
 export function acceptsContent(templateKey: string, contentType: ContentType): boolean {
   return TEMPLATE_KEYS.includes(templateKey) && TEMPLATES[templateKey].includes(contentType);
 }

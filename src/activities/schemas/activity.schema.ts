@@ -16,6 +16,21 @@ export class ActivitySettings {
 
 export const ActivitySettingsSchema = SchemaFactory.createForClass(ActivitySettings);
 
+/** Existe solo mientras el link está activo: revocar borra el subdocumento. */
+@Schema({ _id: false })
+export class ActivityShare {
+  @Prop({ required: true })
+  slug: string;
+
+  @Prop({ required: true, default: true })
+  showLeaderboard: boolean;
+
+  @Prop()
+  expiresAt?: Date;
+}
+
+export const ActivityShareSchema = SchemaFactory.createForClass(ActivityShare);
+
 @Schema({ timestamps: true })
 export class Activity {
   @Prop({ required: true })
@@ -37,6 +52,9 @@ export class Activity {
   @Prop({ type: ActivitySettingsSchema, default: () => ({}) })
   settings: ActivitySettings;
 
+  @Prop({ type: ActivityShareSchema })
+  share?: ActivityShare;
+
   @Prop({ required: true, default: 1 })
   schemaVersion: number;
 }
@@ -44,3 +62,8 @@ export class Activity {
 export const ActivitySchema = SchemaFactory.createForClass(Activity);
 
 ActivitySchema.index({ teacherId: 1, updatedAt: -1 });
+// Parcial: las actividades sin compartir no tienen slug y no deben chocar entre sí.
+ActivitySchema.index(
+  { 'share.slug': 1 },
+  { unique: true, partialFilterExpression: { 'share.slug': { $exists: true } } },
+);
