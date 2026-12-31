@@ -18,6 +18,7 @@ import { CloudinaryModule } from './cloudinary/cloudinary.module';
 import { LateRequestsModule } from './late-requests/late-requests.module';
 import { LiveQuizzesModule } from './live-quizzes/live-quizzes.module';
 import { WordCloudsModule } from './word-clouds/word-clouds.module';
+import { ActivitiesModule } from './activities/activities.module';
 
 @Module({
   imports: [
@@ -59,6 +60,7 @@ import { WordCloudsModule } from './word-clouds/word-clouds.module';
     LateRequestsModule,
     LiveQuizzesModule,
     WordCloudsModule,
+    ActivitiesModule,
   ],
   providers: [
     {
