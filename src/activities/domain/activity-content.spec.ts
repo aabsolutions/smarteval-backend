@@ -68,6 +68,9 @@ describe('acceptsContent', () => {
   it('rechaza plantillas desconocidas y combinaciones sin sentido', () => {
     expect(acceptsContent('quiz', 'pairs')).toBe(true);
     expect(acceptsContent('match', 'items')).toBe(false);
+    expect(acceptsContent('memory', 'pairs')).toBe(true);
+    expect(acceptsContent('sort', 'groups')).toBe(true);
+    expect(acceptsContent('sort', 'pairs')).toBe(false);
     expect(acceptsContent('constructor', 'items')).toBe(false);
   });
 });
