@@ -23,6 +23,18 @@ describe('scoreAnswers', () => {
     expect(() => scoreAnswers(key, answers, duration)).toThrow(AnswerError);
   });
 
+  it('en verdadero/falso acierta quien rechaza una respuesta equivocada', () => {
+    const score = (...values: string[]) => scoreAnswers(key, [{ ref: '1', values }], 9999, 'truefalse');
+    expect(score('1', 'V')).toBe(1);
+    expect(score('2', 'V')).toBe(1);
+    expect(score('3', 'F')).toBe(1);
+    expect(score('3', 'V')).toBe(0);
+    expect(score('1', 'F')).toBe(0);
+    expect(score('1')).toBe(0);
+    expect(score()).toBe(0);
+    expect(score('3', 'F', 'F')).toBe(0);
+  });
+
   it('una palabra no adivinada llega sin valores y no suma', () => {
     const words = buildAnswerKey('words', [{ word: 'ñandú' }, { word: 'sol' }]);
     expect(scoreAnswers(words, [{ ref: '0', values: [] }, { ref: '1', values: ['sol'] }], 9999)).toBe(1);

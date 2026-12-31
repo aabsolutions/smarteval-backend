@@ -145,7 +145,7 @@ export class ActivitySharingService {
     const key = buildAnswerKey(activity.contentType, activity.content);
     let score: number;
     try {
-      score = scoreAnswers(key, dto.answers, elapsed);
+      score = scoreAnswers(key, dto.answers, elapsed, activity.templateKey);
     } catch (err) {
       if (err instanceof AnswerError) throw new BadRequestException(err.message);
       throw err;

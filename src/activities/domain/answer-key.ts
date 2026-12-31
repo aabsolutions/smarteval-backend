@@ -40,8 +40,28 @@ export function buildAnswerKey(contentType: ContentType, content: ContentItem[])
   }
 }
 
+type Judge = (correct: string[], values: string[]) => boolean;
+
+const exactMatch: Judge = (correct, values) => {
+  const given = new Set(values);
+  return given.size === correct.length && correct.every((value) => given.has(value));
+};
+
+/**
+ * Verdadero/falso manda [respuesta propuesta, 'V' | 'F']. Decir "falso" de una
+ * respuesta equivocada es acertar, y eso no se ve comparando textos.
+ */
+const verdictMatch: Judge = (correct, [candidate, verdict, ...rest]) =>
+  rest.length === 0 && (verdict === 'V' || verdict === 'F') && correct.includes(candidate) === (verdict === 'V');
+
 /** El cliente nunca informa un puntaje: manda respuestas y acá se corrigen. */
-export function scoreAnswers(key: Map<string, string[]>, answers: PlayAnswer[], durationMs: number): number {
+export function scoreAnswers(
+  key: Map<string, string[]>,
+  answers: PlayAnswer[],
+  durationMs: number,
+  templateKey?: string,
+): number {
+  const isCorrect = templateKey === 'truefalse' ? verdictMatch : exactMatch;
   if (durationMs < answers.length * MIN_MS_PER_ANSWER) {
     throw new AnswerError('La partida terminó demasiado rápido');
   }
@@ -51,8 +71,7 @@ export function scoreAnswers(key: Map<string, string[]>, answers: PlayAnswer[], 
     const correct = key.get(ref);
     if (!correct || seen.has(ref)) throw new AnswerError('Las respuestas no corresponden a esta actividad');
     seen.add(ref);
-    const given = new Set(values);
-    if (given.size === correct.length && correct.every((value) => given.has(value))) score++;
+    if (isCorrect(correct, values)) score++;
   }
   return score;
 }
