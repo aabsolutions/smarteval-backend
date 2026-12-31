@@ -9,6 +9,8 @@ import { ContentType } from './activity-content';
 export const TEMPLATES: Record<string, readonly ContentType[]> = {
   quiz: ['questions', 'pairs', 'groups', 'words'],
   match: ['questions', 'pairs', 'words'],
+  memory: ['questions', 'pairs', 'words'],
+  sort: ['groups'],
   wheel: ['questions', 'pairs', 'groups', 'words', 'items'],
 };
 
