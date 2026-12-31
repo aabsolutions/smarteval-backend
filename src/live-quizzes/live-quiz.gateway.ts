@@ -44,6 +44,12 @@ export class LiveQuizGateway implements OnGatewayConnection, OnGatewayDisconnect
   ) {}
 
   // Helpers
+
+  /** Solo el docente dueño. Todo payload con respuestas correctas sale por acá. */
+  private teacherRoom(quizId: string): string {
+    return `quiz:${quizId}:teacher`;
+  }
+
   private getUser(client: Socket): UserSocketData | undefined {
     let user = this.connectedUsers.get(client.id);
     if (!user) {
@@ -122,6 +128,7 @@ export class LiveQuizGateway implements OnGatewayConnection, OnGatewayDisconnect
 
       const room = `quiz:${quizId}`;
       client.join(room);
+      client.join(this.teacherRoom(quizId));
 
       client.emit('lobby:opened', { pin: quiz.pin, participants: [] });
     } catch (err: any) {
@@ -193,7 +200,9 @@ export class LiveQuizGateway implements OnGatewayConnection, OnGatewayDisconnect
     for (const [socketId, userData] of this.connectedUsers.entries()) {
       if (userData.userId === studentUserId) {
         this.server.to(socketId).emit('quiz:kicked', { message: 'Fuiste expulsado de la sala por el docente' });
-        this.server.sockets.sockets.get(socketId)?.leave(room);
+        // Con `namespace`, this.server es un Namespace y no tiene .sockets.sockets;
+        // socketsLeave funciona en ambos casos.
+        this.server.in(socketId).socketsLeave(room);
       }
     }
 
@@ -484,8 +493,8 @@ export class LiveQuizGateway implements OnGatewayConnection, OnGatewayDisconnect
       timeLimit: q.timeLimitSeconds,
     });
 
-    // Pregunta para proyector del docente (CON correctAnswers)
-    this.server.to(room).emit('quiz:question-projected', {
+    // Pregunta para proyector del docente (CON correctAnswers): nunca a la room común
+    this.server.to(this.teacherRoom(quiz._id.toString())).emit('quiz:question-projected', {
       index: quiz.currentQuestionIndex,
       total: quiz.questions.length,
       question: q, // Objeto completo
