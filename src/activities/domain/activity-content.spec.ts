@@ -1,6 +1,6 @@
 import { ContentError, parseContent } from './activity-content';
 import { BankQuestion, importQuestions } from './import-questions';
-import { acceptsContent } from './template-registry';
+import { acceptsContent, isScored } from './template-registry';
 
 describe('parseContent', () => {
   it('descarta claves desconocidas y recorta espacios', () => {
@@ -71,6 +71,14 @@ describe('acceptsContent', () => {
     expect(acceptsContent('memory', 'pairs')).toBe(true);
     expect(acceptsContent('sort', 'groups')).toBe(true);
     expect(acceptsContent('sort', 'pairs')).toBe(false);
+    expect(acceptsContent('hangman', 'words')).toBe(true);
+    expect(acceptsContent('anagram', 'pairs')).toBe(false);
+    expect(acceptsContent('wordsearch', 'words')).toBe(true);
+    expect(acceptsContent('crossword', 'words')).toBe(true);
+    expect(acceptsContent('truefalse', 'items')).toBe(false);
+    expect(acceptsContent('cards', 'items')).toBe(true);
+    expect(isScored('cards')).toBe(false);
+    expect(isScored('box')).toBe(true);
     expect(acceptsContent('constructor', 'items')).toBe(false);
   });
 });

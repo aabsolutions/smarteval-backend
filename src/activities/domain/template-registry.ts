@@ -8,16 +8,23 @@ import { ContentType } from './activity-content';
  */
 export const TEMPLATES: Record<string, readonly ContentType[]> = {
   quiz: ['questions', 'pairs', 'groups', 'words'],
+  truefalse: ['questions', 'pairs', 'groups', 'words'],
+  box: ['questions', 'pairs', 'groups', 'words'],
   match: ['questions', 'pairs', 'words'],
   memory: ['questions', 'pairs', 'words'],
   sort: ['groups'],
+  hangman: ['words'],
+  anagram: ['words'],
+  wordsearch: ['words'],
+  crossword: ['words'],
   wheel: ['questions', 'pairs', 'groups', 'words', 'items'],
+  cards: ['questions', 'pairs', 'groups', 'words', 'items'],
 };
 
 export const TEMPLATE_KEYS = Object.keys(TEMPLATES);
 
 /** Sin puntaje no hay partidas que registrar ni ranking. */
-const UNSCORED = ['wheel'];
+const UNSCORED = ['wheel', 'cards'];
 
 export function isScored(templateKey: string): boolean {
   return !UNSCORED.includes(templateKey);
