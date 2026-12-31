@@ -16,6 +16,7 @@ export const TEMPLATES: Record<string, readonly ContentType[]> = {
   hangman: ['words'],
   anagram: ['words'],
   wordsearch: ['words'],
+  crossword: ['words'],
   wheel: ['questions', 'pairs', 'groups', 'words', 'items'],
   cards: ['questions', 'pairs', 'groups', 'words', 'items'],
 };
