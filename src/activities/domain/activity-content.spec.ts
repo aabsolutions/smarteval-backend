@@ -73,6 +73,7 @@ describe('acceptsContent', () => {
     expect(acceptsContent('sort', 'pairs')).toBe(false);
     expect(acceptsContent('hangman', 'words')).toBe(true);
     expect(acceptsContent('anagram', 'pairs')).toBe(false);
+    expect(acceptsContent('wordsearch', 'words')).toBe(true);
     expect(acceptsContent('truefalse', 'items')).toBe(false);
     expect(acceptsContent('cards', 'items')).toBe(true);
     expect(isScored('cards')).toBe(false);
