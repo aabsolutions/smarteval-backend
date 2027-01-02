@@ -18,5 +18,6 @@ import { Activity, ActivitySchema } from './schemas/activity.schema';
   ],
   controllers: [ActivitiesController, PublicActivitiesController],
   providers: [ActivitiesService, ActivitySharingService],
+  exports: [ActivitiesService],
 })
 export class ActivitiesModule {}

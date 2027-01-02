@@ -19,6 +19,7 @@ import { LateRequestsModule } from './late-requests/late-requests.module';
 import { LiveQuizzesModule } from './live-quizzes/live-quizzes.module';
 import { WordCloudsModule } from './word-clouds/word-clouds.module';
 import { ActivitiesModule } from './activities/activities.module';
+import { ActivityLiveModule } from './activities/live/activity-live.module';
 
 @Module({
   imports: [
@@ -61,6 +62,7 @@ import { ActivitiesModule } from './activities/activities.module';
     LiveQuizzesModule,
     WordCloudsModule,
     ActivitiesModule,
+    ActivityLiveModule,
   ],
   providers: [
     {
